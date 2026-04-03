@@ -1,0 +1,8 @@
+Blob Storage and S3 -
+Blob - Binary Large object. Example s3.
+a network attached infinetly scalable file system
+
+Should explore on-
+what are the gurantees offered by s3
+Read about acl on S3
+Read about what are tha apis offered by s3 and their importence

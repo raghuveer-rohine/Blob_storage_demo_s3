@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Architecting with Blob Storage: A Deep Dive into AWS S3</title>
+  <style>
+    /* ─── Reset & Base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --aws-orange:  #FF9900;
+      --aws-dark:    #232F3E;
+      --aws-blue:    #1A73E8;
+      --aws-teal:    #00A591;
+      --aws-light:   #F8F9FA;
+      --aws-accent:  #EB5F07;
+      --text-main:   #1A1A2E;
+      --text-muted:  #555;
+      --card-bg:     #FFFFFF;
+      --border:      #E2E8F0;
+      --green:       #2ECC71;
+      --red:         #E74C3C;
+      --purple:      #8B5CF6;
+      --slide-w:     1100px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0D1117;
+      color: var(--text-main);
+      min-height: 100vh;
+    }
+
+    /* ─── Progress Bar ──────────────────────────────────────────── */
+    #progress-bar {
+      position: fixed;
+      top: 0; left: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--aws-orange), var(--aws-accent));
+      width: 0%;
+      z-index: 1000;
+      transition: width 0.3s ease;
+    }
+
+    /* ─── Top Nav ───────────────────────────────────────────────── */
+    nav {
+      position: fixed;
+      top: 4px; left: 0; right: 0;
+      background: rgba(35, 47, 62, 0.96);
+      backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 2rem;
+      height: 56px;
+      z-index: 999;
+      border-bottom: 1px solid rgba(255,153,0,0.2);
+    }
+
+    .nav-brand {
+      display: flex; align-items: center; gap: 10px;
+      color: var(--aws-orange);
+      font-weight: 700; font-size: 1rem;
+      text-decoration: none;
+    }
+
+    .nav-brand svg { width: 28px; height: 28px; }
+
+    .nav-pills {
+      display: flex; gap: 6px;
+      list-style: none;
+    }
+
+    .nav-pills a {
+      display: block;
+      padding: 4px 12px;
+      border-radius: 20px;
+      color: #ccc;
+      text-decoration: none;
+      font-size: 0.78rem;
+      font-weight: 500;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+
+    .nav-pills a:hover,
+    .nav-pills a.active {
+      background: var(--aws-orange);
+      color: #000;
+    }
+
+    /* ─── Slide Container ───────────────────────────────────────── */
+    .slides {
+      padding-top: 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    /* ─── Individual Slide ──────────────────────────────────────── */
+    .slide {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4rem 2rem;
+      position: relative;
+      scroll-margin-top: 60px;
+    }
+
+    .slide-inner {
+      width: 100%;
+      max-width: var(--slide-w);
+    }
+
+    /* ─── Slide Themes ──────────────────────────────────────────── */
+    .slide-hero    { background: linear-gradient(135deg, #0D1117 0%, #1A2744 50%, #232F3E 100%); }
+    .slide-what    { background: linear-gradient(160deg, #0D1117 0%, #0F1E2E 100%); }
+    .slide-guarantees { background: linear-gradient(160deg, #0D1B0D 0%, #0D1117 100%); }
+    .slide-security   { background: linear-gradient(160deg, #1A0D2E 0%, #0D1117 100%); }
+    .slide-apis    { background: linear-gradient(160deg, #0D1A2E 0%, #0D1117 100%); }
+    .slide-casestudy  { background: linear-gradient(160deg, #1A0D0D 0%, #0D1117 100%); }
+    .slide-summary { background: linear-gradient(135deg, #0D1117 0%, #232F3E 100%); }
+
+    /* ─── Section Badge ─────────────────────────────────────────── */
+    .section-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,153,0,0.15);
+      border: 1px solid rgba(255,153,0,0.4);
+      color: var(--aws-orange);
+      padding: 6px 16px;
+      border-radius: 20px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 1.2rem;
+    }
+
+    /* ─── Headings ──────────────────────────────────────────────── */
+    h1 {
+      font-size: clamp(2rem, 4vw, 3.2rem);
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.15;
+      margin-bottom: 1rem;
+    }
+
+    h2 {
+      font-size: clamp(1.5rem, 3vw, 2.2rem);
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.2;
+      margin-bottom: 0.8rem;
+    }
+
+    h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--aws-orange);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-size: 1.1rem;
+      color: #94a3b8;
+      line-height: 1.7;
+      max-width: 700px;
+      margin-bottom: 2.5rem;
+    }
+
+    p {
+      color: #cbd5e1;
+      line-height: 1.8;
+      margin-bottom: 1rem;
+    }
+
+    /* ─── Highlight Span ────────────────────────────────────────── */
+    .hl-orange { color: var(--aws-orange); font-weight: 700; }
+    .hl-teal   { color: var(--aws-teal);   font-weight: 700; }
+    .hl-green  { color: var(--green);      font-weight: 700; }
+    .hl-purple { color: #a78bfa;           font-weight: 700; }
+    .hl-blue   { color: #60a5fa;           font-weight: 700; }
+
+    code {
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      background: rgba(255,153,0,0.12);
+      color: var(--aws-orange);
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 0.88em;
+    }
+
+    /* ─── Grid Layouts ──────────────────────────────────────────── */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.2rem;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+    }
+
+    @media (max-width: 768px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .nav-pills { display: none; }
+    }
+
+    /* ─── Cards ─────────────────────────────────────────────────── */
+    .card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 1.5rem;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(255,153,0,0.3);
+    }
+
+    .card-orange { border-left: 4px solid var(--aws-orange); }
+    .card-teal   { border-left: 4px solid var(--aws-teal); }
+    .card-green  { border-left: 4px solid var(--green); }
+    .card-purple { border-left: 4px solid #8b5cf6; }
+    .card-blue   { border-left: 4px solid #3b82f6; }
+    .card-red    { border-left: 4px solid var(--red); }
+
+    /* ─── Analogy Box ───────────────────────────────────────────── */
+    .analogy-box {
+      background: rgba(255,153,0,0.07);
+      border: 1px solid rgba(255,153,0,0.25);
+      border-radius: 12px;
+      padding: 1.2rem 1.5rem;
+      margin: 1rem 0;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .analogy-icon {
+      font-size: 1.8rem;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .analogy-content {
+      flex: 1;
+    }
+
+    .analogy-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--aws-orange);
+      margin-bottom: 4px;
+    }
+
+    .analogy-text {
+      color: #e2e8f0;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      margin: 0;
+    }
+
+    /* ─── Tech Box ──────────────────────────────────────────────── */
+    .tech-box {
+      background: rgba(26,115,232,0.08);
+      border: 1px solid rgba(26,115,232,0.25);
+      border-radius: 12px;
+      padding: 1.2rem 1.5rem;
+      margin: 1rem 0;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .tech-icon {
+      font-size: 1.8rem;
+      flex-shrink: 0;
+    }
+
+    .tech-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #60a5fa;
+      margin-bottom: 4px;
+    }
+
+    .tech-text {
+      color: #e2e8f0;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      margin: 0;
+    }
+
+    /* ─── Best Practice Box ─────────────────────────────────────── */
+    .best-practice {
+      background: rgba(46,204,113,0.08);
+      border: 1px solid rgba(46,204,113,0.3);
+      border-radius: 12px;
+      padding: 1.2rem 1.5rem;
+      margin-top: 1.5rem;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .best-practice p { margin: 0; color: #a7f3d0; font-size: 0.95rem; }
+
+    /* ─── Step Cards ────────────────────────────────────────────── */
+    .step-card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 14px;
+      padding: 1.4rem;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .step-card::before {
+      content: attr(data-step);
+      position: absolute;
+      top: -10px; right: -10px;
+      font-size: 5rem;
+      font-weight: 900;
+      color: rgba(255,153,0,0.07);
+      line-height: 1;
+    }
+
+    .step-card h3 {
+      color: var(--aws-orange);
+      margin-bottom: 1rem;
+    }
+
+    .step-number {
+      display: inline-block;
+      background: var(--aws-orange);
+      color: #000;
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      font-weight: 800;
+      font-size: 0.85rem;
+      line-height: 28px;
+      text-align: center;
+      margin-right: 10px;
+      flex-shrink: 0;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 4px;
+      margin-bottom: 0.75rem;
+    }
+
+    .step-item-content { flex: 1; }
+    .step-item-content p { margin: 0; font-size: 0.92rem; }
+
+    /* ─── Stat Cards ────────────────────────────────────────────── */
+    .stat-card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 14px;
+      padding: 2rem 1.5rem;
+      text-align: center;
+    }
+
+    .stat-number {
+      font-size: 2.5rem;
+      font-weight: 900;
+      color: var(--aws-orange);
+      line-height: 1;
+      margin-bottom: 0.5rem;
+    }
+
+    .stat-label {
+      color: #94a3b8;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+
+    .stat-desc {
+      color: #cbd5e1;
+      font-size: 0.88rem;
+      margin-top: 0.5rem;
+    }
+
+    /* ─── Comparison Table ──────────────────────────────────────── */
+    .comparison {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      margin-top: 1.5rem;
+    }
+
+    .comparison-side {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .comparison-header {
+      padding: 1rem 1.5rem;
+      font-weight: 700;
+      font-size: 1rem;
+      display: flex; align-items: center; gap: 10px;
+    }
+
+    .comparison-header.orange { background: rgba(255,153,0,0.15); color: var(--aws-orange); }
+    .comparison-header.purple { background: rgba(139,92,246,0.15); color: #a78bfa; }
+    .comparison-header.green  { background: rgba(46,204,113,0.15); color: var(--green); }
+    .comparison-header.red    { background: rgba(231,76,60,0.15);  color: #f87171; }
+    .comparison-header.blue  { background: rgba(59,130,246,0.15); color: #60a5fa; }
+    .comparison-header.teal  { background: rgba(0,165,145,0.15); color: var(--aws-teal); }
+
+    .comparison-body { padding: 1.2rem 1.5rem; }
+    .comparison-body p { font-size: 0.93rem; margin-bottom: 0; }
+
+    /* ─── API Command Grid ──────────────────────────────────────── */
+    .api-cmd {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 1.2rem;
+      text-align: center;
+    }
+
+    .api-method {
+      display: inline-block;
+      padding: 4px 16px;
+      border-radius: 6px;
+      font-family: 'SF Mono', monospace;
+      font-weight: 800;
+      font-size: 1rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .method-put    { background: rgba(46,204,113,0.2); color: #2ecc71; }
+    .method-get    { background: rgba(26,115,232,0.2); color: #60a5fa; }
+    .method-delete { background: rgba(231,76,60,0.2);  color: #f87171; }
+    .method-list   { background: rgba(255,153,0,0.2);  color: var(--aws-orange); }
+
+    .api-cmd h3 { color: #fff; margin-bottom: 0.4rem; font-size: 1rem; }
+    .api-cmd p  { font-size: 0.88rem; color: #94a3b8; margin: 0; }
+
+    /* ─── Diff Row ──────────────────────────────────────────────── */
+    .diff-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+      padding: 1rem 1.2rem;
+      border-radius: 10px;
+      margin-bottom: 0.8rem;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.07);
+    }
+
+    .diff-label {
+      background: rgba(255,153,0,0.15);
+      color: var(--aws-orange);
+      border-radius: 8px;
+      padding: 4px 12px;
+      font-weight: 700;
+      font-size: 0.82rem;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+
+    .diff-content { flex: 1; }
+    .diff-content p { margin: 0; font-size: 0.93rem; }
+
+    /* ─── Timeline Steps ────────────────────────────────────────── */
+    .timeline {
+      position: relative;
+      padding-left: 2.5rem;
+      margin-top: 1.2rem;
+    }
+
+    .timeline::before {
+      content: '';
+      position: absolute;
+      left: 14px; top: 0; bottom: 0;
+      width: 2px;
+      background: linear-gradient(to bottom, var(--aws-orange), transparent);
+    }
+
+    .timeline-item {
+      position: relative;
+      margin-bottom: 1.2rem;
+    }
+
+    .timeline-item::before {
+      content: '';
+      position: absolute;
+      left: -2.5rem;
+      top: 6px;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: var(--aws-orange);
+      border: 2px solid #0D1117;
+    }
+
+    .timeline-item p { margin: 0; font-size: 0.93rem; color: #cbd5e1; }
+    .timeline-item .tl-label { color: #fbbf24; font-weight: 700; font-size: 0.82rem; display: block; margin-bottom: 2px; }
+
+    /* ─── Hero Section ──────────────────────────────────────────── */
+    .hero-logo {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 2rem;
+    }
+
+    .hero-logo-icon {
+      width: 72px; height: 72px;
+      background: linear-gradient(135deg, var(--aws-orange), var(--aws-accent));
+      border-radius: 18px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2.2rem;
+      box-shadow: 0 8px 32px rgba(255,153,0,0.3);
+    }
+
+    .hero-logo-text {
+      display: flex; flex-direction: column;
+    }
+
+    .hero-logo-text span:first-child {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--aws-orange);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+
+    .hero-logo-text span:last-child {
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .hero-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 2rem;
+    }
+
+    .hero-tag {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #94a3b8;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+
+    /* ─── Arrow connector ───────────────────────────────────────── */
+    .flow-arrow {
+      text-align: center;
+      font-size: 1.5rem;
+      color: var(--aws-orange);
+      margin: 0.5rem 0;
+    }
+
+    /* ─── Divider ───────────────────────────────────────────────── */
+    .divider {
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,153,0,0.3), transparent);
+      margin: 2rem 0;
+    }
+
+    /* ─── Slide Number ──────────────────────────────────────────── */
+    .slide-num {
+      position: absolute;
+      bottom: 2rem; right: 2rem;
+      font-size: 0.75rem;
+      color: rgba(255,255,255,0.2);
+      font-weight: 600;
+    }
+
+    /* ─── Intro Quote ───────────────────────────────────────────── */
+    .intro-quote {
+      border-left: 3px solid var(--aws-orange);
+      padding: 0.8rem 1.5rem;
+      background: rgba(255,153,0,0.05);
+      border-radius: 0 10px 10px 0;
+      margin: 1.5rem 0;
+    }
+
+    .intro-quote p {
+      color: #e2e8f0;
+      font-size: 1rem;
+      font-style: italic;
+      margin: 0;
+    }
+
+    /* ─── Architecture Diagram ──────────────────────────────────── */
+    .arch-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      margin: 2rem 0;
+      flex-wrap: wrap;
+    }
+
+    .arch-node {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 1rem 1.4rem;
+      text-align: center;
+      min-width: 120px;
+    }
+
+    .arch-node-icon { font-size: 2rem; margin-bottom: 6px; }
+    .arch-node-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
+    .arch-arrow { font-size: 1.8rem; color: var(--aws-orange); padding: 0 0.5rem; }
+
+    /* ─── Summary Cards ─────────────────────────────────────────── */
+    .summary-card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .summary-card h3 { font-size: 0.95rem; }
+    .summary-card p { font-size: 0.88rem; color: #94a3b8; margin: 0; }
+
+  </style>
+</head>
+<body>
+
+<!-- Progress Bar -->
+<div id="progress-bar"></div>
+
+<!-- Navigation -->
+<nav>
+  <a href="#hero" class="nav-brand">
+    <svg viewBox="0 0 40 40" fill="none">
+      <rect width="40" height="40" rx="8" fill="#FF9900" opacity="0.15"/>
+      <path d="M8 28 Q20 12 32 28" stroke="#FF9900" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <circle cx="20" cy="14" r="5" fill="#FF9900"/>
+    </svg>
+    AWS S3 Deep Dive
+  </a>
+  <ul class="nav-pills">
+    <li><a href="#hero"         class="active">Home</a></li>
+    <li><a href="#what">1. Blob &amp; S3</a></li>
+    <li><a href="#guarantees">2. Guarantees</a></li>
+    <li><a href="#security">3. Security</a></li>
+    <li><a href="#apis">4. APIs</a></li>
+    <li><a href="#casestudy">5. Case Study</a></li>
+    <li><a href="#summary">Summary</a></li>
+  </ul>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 1 — HERO
+     ══════════════════════════════════════════════════════════════ -->
+<div class="slides">
+<section class="slide slide-hero" id="hero">
+  <div class="slide-inner">
+    <div class="hero-logo">
+      <div class="hero-logo-icon">☁️</div>
+      <div class="hero-logo-text">
+        <span>Cloud Architecture Deep Dive</span>
+        <span>AWS Simple Storage Service</span>
+      </div>
+    </div>
+
+    <div class="section-badge">Zero-Search Edition — Every Concept Unpacked</div>
+
+    <h1>Architecting with<br><span class="hl-orange">Blob Storage</span></h1>
+
+    <p class="subtitle">
+      A comprehensive exploration of AWS S3 — from first principles to production architecture.
+      Every technical concept is explained with a real-world analogy so nothing gets left to imagination.
+    </p>
+
+    <div class="intro-quote">
+      <p>"Our primary goal is to build systems that are <strong>scalable, resilient, and secure</strong>.
+      Today, we go deep into one of the most foundational, yet often misunderstood, components of
+      modern cloud architecture: Blob Storage."</p>
+    </div>
+
+    <div class="hero-tags">
+      <span class="hero-tag">☁️ AWS S3</span>
+      <span class="hero-tag">📦 Blob Storage</span>
+      <span class="hero-tag">🔐 IAM &amp; ACLs</span>
+      <span class="hero-tag">📡 REST APIs</span>
+      <span class="hero-tag">⚡ 11 Nines Durability</span>
+      <span class="hero-tag">🏗️ Production Case Study</span>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="grid-3" style="margin-top: 1.5rem;">
+      <div class="stat-card">
+        <div class="stat-number">11</div>
+        <div class="stat-label">Nines of Durability</div>
+        <div class="stat-desc">99.999999999%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-number">99.99%</div>
+        <div class="stat-label">Availability</div>
+        <div class="stat-desc">S3 Standard SLA</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-number">∞</div>
+        <div class="stat-label">Scale</div>
+        <div class="stat-desc">Virtually unlimited storage</div>
+      </div>
+    </div>
+  </div>
+  <div class="slide-num">1 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 2 — WHAT IS A BLOB & WHY S3
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-what" id="what">
+  <div class="slide-inner">
+    <div class="section-badge">Section 1</div>
+    <h2>The "What &amp; Why" — <span class="hl-orange">The Digital Warehouse</span></h2>
+    <p class="subtitle">Before we discuss S3, we need to understand what we are dealing with.</p>
+
+    <!-- What is a Blob -->
+    <div class="grid-2" style="margin-bottom: 2rem;">
+      <div>
+        <h3>What is a Blob?</h3>
+        <p>
+          <span class="hl-orange">BLOB</span> stands for
+          <span class="hl-orange">Binary Large Object</span>.
+          To the storage system, it doesn't matter <em>what</em> is inside — it's just a massive chunk
+          of binary data treated as a single, opaque object.
+        </p>
+        <p style="color:#94a3b8; font-size:0.9rem;">Examples: 4K video, encrypted backup, high-resolution image, text file.</p>
+
+        <div class="analogy-box">
+          <div class="analogy-icon">🏺</div>
+          <div class="analogy-content">
+            <div class="analogy-label">Real-World Analogy</div>
+            <p class="analogy-text">
+              Think of a physical antique car, a sealed box of documents, or a massive marble statue.
+              A Blob is the digital equivalent — a sealed, opaque package.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h3>Metadata — The Shipping Label</h3>
+        <p>
+          The storage system never opens the box (the Blob). Instead, it reads the
+          <span class="hl-teal">shipping label</span> (Metadata).
+        </p>
+        <div class="card card-teal" style="margin-top:0.8rem;">
+          <p style="margin:0; font-size:0.92rem;">Metadata tells the system:</p>
+          <ul style="margin-top:0.5rem; color:#cbd5e1; font-size:0.9rem; padding-left:1.2rem; line-height:2;">
+            <li>File type (e.g. <code>image/jpeg</code>)</li>
+            <li>Creation timestamp</li>
+            <li>Owner / user identity</li>
+            <li>Custom handling instructions</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Why S3 -->
+    <h3 style="font-size:1.2rem; margin-bottom:1.2rem;">Why do we need a "Network-Attached, Infinitely Scalable File System"?</h3>
+
+    <div class="comparison">
+      <div class="comparison-side">
+        <div class="comparison-header red">🗄️ Traditional: The Filing Cabinet</div>
+        <div class="comparison-body">
+          <div class="analogy-box" style="margin:0 0 0.8rem 0;">
+            <div class="analogy-icon">🗄️</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                A traditional hard drive is like a <strong>Filing Cabinet</strong> in your office.
+                It's fast to access because it's right next to you — but when it's full, you must
+                buy another cabinet, find space in the room, and manually manage which drawer holds
+                which files.
+              </p>
+            </div>
+          </div>
+          <ul style="color:#f87171; font-size:0.9rem; padding-left:1.2rem; line-height:1.9;">
+            <li>Fixed capacity — fills up</li>
+            <li>Manual scaling required</li>
+            <li>Single point of failure</li>
+            <li>You manage the hardware</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="comparison-side">
+        <div class="comparison-header green">☁️ S3: The Automated Warehouse</div>
+        <div class="comparison-body">
+          <div class="analogy-box" style="margin:0 0 0.8rem 0; background:rgba(46,204,113,0.07); border-color:rgba(46,204,113,0.25);">
+            <div class="analogy-icon">🏭</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                S3 is like a <strong>Massive, Automated Logistics Warehouse</strong> outside your city,
+                accessible via a highway (the network). Hand a box (Blob) to the manager with a
+                barcode (<strong>Object Key</strong>), and they return it on demand. The warehouse
+                adds more buildings autonomously as capacity is needed.
+              </p>
+            </div>
+          </div>
+          <ul style="color:#2ecc71; font-size:0.9rem; padding-left:1.2rem; line-height:1.9;">
+            <li>Virtually infinite scale</li>
+            <li>AWS manages all hardware</li>
+            <li>Pay only for what you use</li>
+            <li>Globally distributed</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="slide-num">2 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 3 — GUARANTEES: DURABILITY vs AVAILABILITY
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-guarantees" id="guarantees">
+  <div class="slide-inner">
+    <div class="section-badge">Section 2</div>
+    <h2>The Guarantees: <span class="hl-green">Durability</span> vs. <span class="hl-orange">Availability</span></h2>
+    <p class="subtitle">
+      When we entrust our data to a cloud provider, we demand specific guarantees.
+      Confusing Durability and Availability is a <strong>common architectural mistake</strong>.
+    </p>
+
+    <div class="comparison">
+
+      <!-- Durability -->
+      <div class="comparison-side">
+        <div class="comparison-header green">🛡️ Durability — Will My Data Survive?</div>
+        <div class="comparison-body">
+          <div class="analogy-box" style="background:rgba(46,204,113,0.07); border-color:rgba(46,204,113,0.25); margin-bottom:1rem;">
+            <div class="analogy-icon">📚</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                Imagine you write a brilliant novel and print a <strong>single copy</strong>. If your
+                house burns down, it's gone forever. If you make <strong>100 copies stored in vaults
+                across 5 continents</strong>, the chance of all copies being destroyed simultaneously
+                is vanishingly small.
+              </p>
+            </div>
+          </div>
+
+          <div class="tech-box" style="margin-bottom:1rem;">
+            <div class="tech-icon">⚙️</div>
+            <div class="analogy-content">
+              <div class="tech-label">Technical Definition</div>
+              <p class="tech-text">
+                Durability is the probability that your file will <strong>not be lost, corrupted,
+                or destroyed</strong>. It answers: "Will my data still exist tomorrow?"
+              </p>
+            </div>
+          </div>
+
+          <div class="stat-card" style="margin-bottom:1rem;">
+            <div class="stat-number">99.999999999%</div>
+            <div class="stat-label">"11 Nines" Durability</div>
+          </div>
+
+          <div class="card card-green">
+            <h3 style="color:#2ecc71;">What 11 Nines Means for Business</h3>
+            <p style="font-size:0.92rem;">
+              Store <span class="hl-green">10 million objects</span> in S3 and you can expect to
+              lose a single object once every <span class="hl-green">10,000 years</span>.
+            </p>
+            <p style="font-size:0.92rem;">
+              Behind the scenes, S3 automatically replicates your Blob across at least
+              <span class="hl-green">3 geographically separated Availability Zones</span>
+              (different warehouse buildings miles apart). Even if an entire data center fails —
+              your data is safe.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Availability -->
+      <div class="comparison-side">
+        <div class="comparison-header orange">⏱️ Availability — Can I Access It Right Now?</div>
+        <div class="comparison-body">
+          <div class="analogy-box" style="margin-bottom:1rem;">
+            <div class="analogy-icon">🏦</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                Your novel is incredibly safe in 5 vaults (<strong>High Durability</strong>).
+                However, if the bank holding the vault is <strong>closed for a local holiday</strong>
+                when you try to retrieve it, you can't get your book right now
+                (<strong>Lower Availability</strong>).
+                <br/><br/>
+                Durable ≠ Always Accessible.
+              </p>
+            </div>
+          </div>
+
+          <div class="tech-box" style="margin-bottom:1rem;">
+            <div class="tech-icon">⚙️</div>
+            <div class="analogy-content">
+              <div class="tech-label">Technical Definition</div>
+              <p class="tech-text">
+                Availability measures <strong>system uptime</strong> — the percentage of time the
+                service is responding to requests. It answers: "Can I download it right now?"
+              </p>
+            </div>
+          </div>
+
+          <div class="stat-card" style="margin-bottom:1rem;">
+            <div class="stat-number">99.99%</div>
+            <div class="stat-label">S3 Standard Availability</div>
+          </div>
+
+          <div class="card card-orange">
+            <h3>Real-World Impact</h3>
+            <p style="font-size:0.92rem;">
+              Your data is <span class="hl-orange">never lost</span> (Durability), but over a year
+              you might experience a cumulative
+              <span class="hl-orange">~52 minutes</span> where the API doesn't respond due to
+              temporary network or server issues.
+            </p>
+            <p style="font-size:0.92rem;">
+              This is why high-availability architecting uses <strong>retry logic, CDNs, and
+              multi-region failover</strong> — not to solve durability, but availability.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Key distinction callout -->
+    <div class="best-practice" style="margin-top:2rem;">
+      <span style="font-size:1.5rem;">💡</span>
+      <p>
+        <strong>Key Distinction:</strong> You can have data that is 100% durable (copies everywhere, will never be lost)
+        yet only 50% available (system is down half the time). These are independent guarantees addressing
+        different failure modes. Always design for both.
+      </p>
+    </div>
+  </div>
+  <div class="slide-num">3 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 4 — SECURITY & GOVERNANCE
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-security" id="security">
+  <div class="slide-inner">
+    <div class="section-badge">Section 3</div>
+    <h2>Security &amp; Governance: <span class="hl-purple">Hotel Keycard</span> vs. <span class="hl-orange">Guest List</span></h2>
+    <p class="subtitle">
+      Securing a digital warehouse requires different layers of control.
+      In S3, we primarily deal with <strong>IAM Policies</strong> and <strong>Access Control Lists (ACLs)</strong>.
+    </p>
+
+    <div class="comparison">
+
+      <!-- IAM Policies -->
+      <div class="comparison-side">
+        <div class="comparison-header purple">🔑 IAM Policies — The Hotel Keycard</div>
+        <div class="comparison-body">
+
+          <div class="analogy-box" style="background:rgba(139,92,246,0.07); border-color:rgba(139,92,246,0.25); margin-bottom:1rem;">
+            <div class="analogy-icon">🏨</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                When you check into a hotel, you get a <strong>keycard tied to you</strong>.
+                It says: "This person is allowed to open Room 302, use the elevator to the 3rd floor,
+                and access the gym." The permission lives with <em>the person</em>, not the door.
+              </p>
+            </div>
+          </div>
+
+          <div class="tech-box" style="margin-bottom:1rem;">
+            <div class="tech-icon">⚙️</div>
+            <div class="analogy-content">
+              <div class="tech-label">Technical Application</div>
+              <p class="tech-text">
+                IAM policies are attached to the <strong>User or Application</strong> (the digital identity).
+                When your app tries to read a file, AWS checks the app's IAM policy to see if it has
+                permission to execute <code>s3:GetObject</code> on the specific bucket.
+              </p>
+            </div>
+          </div>
+
+          <div class="card card-purple">
+            <h3 style="color:#a78bfa;">Identity-Based Access Control</h3>
+            <ul style="color:#cbd5e1; font-size:0.9rem; padding-left:1.2rem; line-height:1.9;">
+              <li>Attached to: <span class="hl-purple">Users / Roles / Applications</span></li>
+              <li>Centralized — one policy, many resources</li>
+              <li>Supports: Allow / Deny / Conditions</li>
+              <li>Audits cleanly via AWS CloudTrail</li>
+              <li>Scales to thousands of identities</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACLs -->
+      <div class="comparison-side">
+        <div class="comparison-header orange">📋 ACLs — The Guest List on the Door</div>
+        <div class="comparison-body">
+
+          <div class="analogy-box" style="margin-bottom:1rem;">
+            <div class="analogy-icon">🚪</div>
+            <div class="analogy-content">
+              <div class="analogy-label">Analogy</div>
+              <p class="analogy-text">
+                Imagine Room 302 has a <strong>piece of paper taped to the door</strong> listing exactly
+                who is allowed to enter. It doesn't matter what your keycard says —
+                if your name isn't on <em>that specific door's list</em>, you can't get in.
+              </p>
+            </div>
+          </div>
+
+          <div class="tech-box" style="margin-bottom:1rem;">
+            <div class="tech-icon">⚙️</div>
+            <div class="analogy-content">
+              <div class="tech-label">Technical Application</div>
+              <p class="tech-text">
+                ACLs are attached directly to the <strong>Bucket or the Object itself</strong>
+                (the resource). An ACL dictates which external accounts or users can read or write
+                that specific file.
+              </p>
+            </div>
+          </div>
+
+          <div class="card card-orange">
+            <h3>Resource-Based Access Control</h3>
+            <ul style="color:#cbd5e1; font-size:0.9rem; padding-left:1.2rem; line-height:1.9;">
+              <li>Attached to: <span class="hl-orange">Buckets / Objects</span></li>
+              <li>Decentralized — per-resource lists</li>
+              <li>Used for cross-account or public access</li>
+              <li>Harder to audit at scale</li>
+              <li>Legacy approach — use sparingly</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Best Practice -->
+    <div class="best-practice" style="margin-top:2rem;">
+      <span style="font-size:1.5rem;">✅</span>
+      <p>
+        <strong>Architectural Best Practice:</strong> Modern AWS architectures <strong>strongly prefer IAM Policies
+        (Keycards) over ACLs (Door Lists)</strong> because they are centralized, easier to audit, and scale
+        better across thousands of users and microservices. Reserve ACLs only for specific cross-account
+        or public-access scenarios.
+      </p>
+    </div>
+
+    <!-- Quick comparison table -->
+    <div class="divider"></div>
+    <div class="grid-2" style="gap:1rem;">
+      <div class="diff-row">
+        <div class="diff-label">IAM</div>
+        <div class="diff-content">
+          <p><strong style="color:#a78bfa;">Who?</strong> → Attached to the <em>identity</em> (user, role, app)</p>
+        </div>
+      </div>
+      <div class="diff-row">
+        <div class="diff-label">ACL</div>
+        <div class="diff-content">
+          <p><strong style="color:var(--aws-orange);">What?</strong> → Attached to the <em>resource</em> (bucket, object)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="slide-num">4 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 5 — APIS
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-apis" id="apis">
+  <div class="slide-inner">
+    <div class="section-badge">Section 4</div>
+    <h2>The Interface: <span class="hl-blue">REST APIs</span> — Communicating with the Warehouse</h2>
+
+    <p class="subtitle">
+      You cannot browse S3 like a <code>C:\</code> drive. Your computer's OS physically reads disk tracks.
+      S3 is accessed entirely over the network using
+      <span class="hl-blue">REST APIs</span> (Representational State Transfer Application Programming Interfaces).
+    </p>
+
+    <div class="analogy-box" style="margin-bottom:2rem;">
+      <div class="analogy-icon">🚗</div>
+      <div class="analogy-content">
+        <div class="analogy-label">REST API Analogy — The Drive-Thru Window</div>
+        <p class="analogy-text">
+          Think of REST as ordering food at a drive-thru. You don't walk into the kitchen, find the burger, and take it.
+          You speak into a microphone using a <strong>standardized format</strong> ("I would like a burger"),
+          and an automated system brings it to you.
+        </p>
+      </div>
+    </div>
+
+    <!-- The 4 Commands -->
+    <h3 style="font-size:1.1rem; margin-bottom:1rem; color:#fff;">S3's Four Core API Commands</h3>
+    <div class="grid-4" style="margin-bottom:2rem;">
+      <div class="api-cmd">
+        <div><span class="api-method method-put">PUT</span></div>
+        <h3>Upload</h3>
+        <p>Hand a box + barcode (Object Key) to the manager.<br/>"Store this and use this key."</p>
+      </div>
+      <div class="api-cmd">
+        <div><span class="api-method method-get">GET</span></div>
+        <h3>Download</h3>
+        <p>Provide the barcode.<br/>"Give me the box with this exact key."</p>
+      </div>
+      <div class="api-cmd">
+        <div><span class="api-method method-delete">DELETE</span></div>
+        <h3>Remove</h3>
+        <p>Locate the box with this key and <strong>permanently destroy it</strong>.</p>
+      </div>
+      <div class="api-cmd">
+        <div><span class="api-method method-list">LIST</span></div>
+        <h3>Inventory</h3>
+        <p>"Give me all barcodes currently stored in my warehouse section."</p>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- How it differs -->
+    <h3 style="font-size:1.1rem; margin-bottom:1rem; color:#fff;">How S3 Differs from Traditional Filesystems</h3>
+
+    <div class="grid-2">
+      <div>
+        <div class="diff-row">
+          <div class="diff-label">No True Folders</div>
+          <div class="diff-content">
+            <p>
+              On your PC, folders are a <strong>physical structural hierarchy</strong>.
+              In S3, there are <strong>no real folders</strong>.
+              An object key like <code>images/profile/user123.jpg</code> is just
+              a <em>barcode string</em>. S3 simulates folder UI to help human brains,
+              but beneath it's a <strong>flat, massive warehouse</strong>.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="diff-row" style="margin-bottom:0.8rem;">
+          <div class="diff-label">Latency</div>
+          <div class="diff-content">
+            <p>
+              How long to <em>start</em> a request (drive time to the warehouse).
+              S3 has <strong>higher latency</strong> than a local hard drive due to
+              network distance.
+            </p>
+          </div>
+        </div>
+        <div class="diff-row">
+          <div class="diff-label">Throughput</div>
+          <div class="diff-content">
+            <p>
+              How much data moves at once (trucks on the highway).
+              S3 has <strong>practically infinite throughput</strong> —
+              millions of PUT &amp; GET requests can run in parallel simultaneously.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="best-practice" style="margin-top:1.5rem;">
+      <span style="font-size:1.5rem;">⚡</span>
+      <p>
+        <strong>S3's superpower</strong> is massive <em>parallel throughput</em>, not low latency.
+        Design systems to exploit parallelism (e.g. chunked uploads, concurrent downloads)
+        rather than expecting local-disk-level response times.
+      </p>
+    </div>
+  </div>
+  <div class="slide-num">5 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 6 — CASE STUDY: InstaSnap
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-casestudy" id="casestudy">
+  <div class="slide-inner">
+    <div class="section-badge">Section 5 — Production Case Study</div>
+    <h2>Building <span class="hl-orange">InstaSnap</span> — An Image Hosting Platform</h2>
+    <p class="subtitle">
+      Let's apply all the concepts to a real-world system: a mobile app where users take photos and
+      load them into their feeds.
+    </p>
+
+    <!-- Architecture Flow -->
+    <div class="arch-diagram">
+      <div class="arch-node">
+        <div class="arch-node-icon">📱</div>
+        <div class="arch-node-label">Mobile App</div>
+      </div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node">
+        <div class="arch-node-icon">🛡️</div>
+        <div class="arch-node-label">IAM Auth</div>
+      </div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node">
+        <div class="arch-node-icon">📡</div>
+        <div class="arch-node-label">REST API</div>
+      </div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node">
+        <div class="arch-node-icon">☁️</div>
+        <div class="arch-node-label">AWS S3</div>
+      </div>
+      <div class="arch-arrow">→</div>
+      <div class="arch-node">
+        <div class="arch-node-icon">🏗️</div>
+        <div class="arch-node-label">3 AZs</div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+
+      <!-- Step 1: PUT -->
+      <div class="step-card" data-step="1">
+        <h3>📸 Step 1: User Takes a Photo<br/><small style="font-weight:400; color:#94a3b8;">The PUT Operation</small></h3>
+
+        <div class="timeline">
+          <div class="timeline-item">
+            <span class="tl-label">1. The Blob</span>
+            <p>User snaps a <strong>5MB .jpg</strong> photo. This raw image file is our Blob.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">2. Metadata Check</span>
+            <p>App attaches invisible labels: timestamp, <code>user_890</code>, and <code>image/jpeg</code>.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">3. Security (The Keycard)</span>
+            <p>App uses temporary IAM credentials explicitly allowing <code>s3:PutObject</code> into bucket <code>instasnap-raw-uploads-2026</code>.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">4. The Transfer</span>
+            <p>App makes an <strong>HTTP POST</strong> via the REST API, transferring the payload to the Digital Warehouse.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Backend Magic -->
+      <div class="step-card" data-step="2">
+        <h3>⚙️ Step 2: S3 Backend Magic<br/><small style="font-weight:400; color:#94a3b8;">Durability &amp; Consistency</small></h3>
+
+        <div class="timeline">
+          <div class="timeline-item">
+            <span class="tl-label">1. Redundancy</span>
+            <p>The moment the file is received, S3 <strong>synchronously duplicates</strong> the Blob across at least <strong>3 geographically separated Availability Zones</strong>.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">2. The Guarantee</span>
+            <p>Once S3 replies with <code>HTTP 200 OK</code>, the 11 nines of Durability are in effect. The image will not be lost.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">3. Consistency Model</span>
+            <p>
+              <span class="hl-orange">S3 provides Strong Read-After-Write Consistency.</span>
+              The absolute millisecond the app receives "Success", any other user making a GET for that image receives the newest version. No propagation delay.
+            </p>
+          </div>
+        </div>
+
+        <div class="analogy-box" style="margin-top:0.8rem;">
+          <div class="analogy-icon">🏧</div>
+          <div class="analogy-content">
+            <div class="analogy-label">Consistency Analogy</div>
+            <p class="analogy-text">
+              If you deposit a check at an ATM and immediately check your balance on your phone, sometimes it hasn't updated yet — that's <em>eventual</em> consistency. S3 is <em>immediately</em> consistent.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: GET -->
+      <div class="step-card" data-step="3">
+        <h3>📲 Step 3: Serving the Feed<br/><small style="font-weight:400; color:#94a3b8;">The GET Operation</small></h3>
+
+        <div class="timeline">
+          <div class="timeline-item">
+            <span class="tl-label">1. The Request</span>
+            <p>Another user opens their feed. The app resolves the Object Key:<br/>
+            <code style="font-size:0.78rem; word-break:break-all;">instasnap-raw-uploads-2026/images/user_890/photo_abc123.jpg</code></p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">2. Security (The Guest List)</span>
+            <p>This is a public feed, so architects configured a <strong>Bucket Policy</strong> (global Guest List) allowing <code>s3:GetObject</code> from anyone on the internet — public read access.</p>
+          </div>
+          <div class="timeline-item">
+            <span class="tl-label">3. High Throughput at Scale</span>
+            <p>
+              <strong>10 million users</strong> log on at 8 PM. They are NOT reading millions of files on a single hard drive (that would crash it). They are making millions of simultaneous REST <span class="hl-green">GET</span> requests. S3's massive throughput handles the traffic effortlessly.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="slide-num">6 / 7</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SLIDE 7 — SUMMARY
+     ══════════════════════════════════════════════════════════════ -->
+<section class="slide slide-summary" id="summary">
+  <div class="slide-inner">
+    <div class="section-badge">Key Takeaways</div>
+    <h2>Architecture <span class="hl-orange">Summary</span></h2>
+
+    <div class="intro-quote" style="margin-bottom:2rem;">
+      <p>
+        By leveraging Blob Storage, modern architectures separate
+        <strong>Compute</strong> (servers processing logic) from
+        <strong>Storage</strong> (the warehouse holding data).
+        S3 handles scaling, replication, and hardware management — architects focus on
+        building application logic <em>securely and efficiently</em>.
+      </p>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:2rem;">
+      <div class="summary-card" style="border-left:3px solid var(--aws-orange);">
+        <h3>📦 What is S3?</h3>
+        <p>Object/Blob storage — a flat, infinitely scalable digital warehouse. Accessed via REST APIs using unique Object Keys (barcodes). No real folders.</p>
+      </div>
+      <div class="summary-card" style="border-left:3px solid var(--green);">
+        <h3>🛡️ 11 Nines Durability</h3>
+        <p>Data auto-replicated across 3+ Availability Zones. 99.999999999% chance of not losing data. Lose 1 object per 10,000 years across 10M objects.</p>
+      </div>
+      <div class="summary-card" style="border-left:3px solid #60a5fa;">
+        <h3>⏱️ 99.99% Availability</h3>
+        <p>Independent from durability. Measures service uptime. Durable data can still be temporarily inaccessible. Plan for retries and failover.</p>
+      </div>
+      <div class="summary-card" style="border-left:3px solid #a78bfa;">
+        <h3>🔑 IAM Policies (Preferred)</h3>
+        <p>Attached to identities (users/apps). Centralized, auditable, scalable. The hotel keycard model. Modern best practice for all access control.</p>
+      </div>
+      <div class="summary-card" style="border-left:3px solid var(--aws-teal);">
+        <h3>📋 ACLs (Legacy)</h3>
+        <p>Attached to resources (buckets/objects). Decentralized guest-list model. Harder to audit at scale. Use only for specific cross-account needs.</p>
+      </div>
+      <div class="summary-card" style="border-left:3px solid var(--aws-accent);">
+        <h3>⚡ Strong Consistency</h3>
+        <p>S3 provides Read-After-Write consistency. The millisecond you get HTTP 200 OK, all subsequent GETs return the latest data. No propagation wait.</p>
+      </div>
+    </div>
+
+    <!-- Concept Map -->
+    <div class="divider"></div>
+    <h3 style="font-size:1rem; color:#94a3b8; margin-bottom:1.2rem; text-transform:uppercase; letter-spacing:0.08em;">Core Concept Map</h3>
+
+    <div class="grid-4">
+      <div class="card card-orange" style="text-align:center; padding:1rem;">
+        <div style="font-size:1.5rem; margin-bottom:8px;">📦</div>
+        <div style="font-weight:700; color:#fff; font-size:0.88rem;">Blob</div>
+        <div style="color:#94a3b8; font-size:0.78rem;">Binary Large Object — opaque data unit</div>
+      </div>
+      <div class="card card-teal" style="text-align:center; padding:1rem;">
+        <div style="font-size:1.5rem; margin-bottom:8px;">🏷️</div>
+        <div style="font-weight:700; color:#fff; font-size:0.88rem;">Metadata</div>
+        <div style="color:#94a3b8; font-size:0.78rem;">Shipping label — type, owner, timestamp</div>
+      </div>
+      <div class="card card-blue" style="text-align:center; padding:1rem;">
+        <div style="font-size:1.5rem; margin-bottom:8px;">🔑</div>
+        <div style="font-weight:700; color:#fff; font-size:0.88rem;">Object Key</div>
+        <div style="color:#94a3b8; font-size:0.78rem;">Unique barcode — flat string path</div>
+      </div>
+      <div class="card card-green" style="text-align:center; padding:1rem;">
+        <div style="font-size:1.5rem; margin-bottom:8px;">🏭</div>
+        <div style="font-weight:700; color:#fff; font-size:0.88rem;">Bucket</div>
+        <div style="color:#94a3b8; font-size:0.78rem;">Your warehouse section / namespace</div>
+      </div>
+    </div>
+
+    <div style="text-align:center; margin-top:3rem;">
+      <div style="display:inline-block; background:rgba(255,153,0,0.1); border:1px solid rgba(255,153,0,0.3); border-radius:12px; padding:1rem 2rem;">
+        <p style="margin:0; color:var(--aws-orange); font-weight:700; font-size:0.9rem;">Architecting with AWS S3 — Deep Dive Complete</p>
+        <p style="margin:0.3rem 0 0; color:#64748b; font-size:0.8rem;">All concepts covered · Zero-Search Edition</p>
+      </div>
+    </div>
+  </div>
+  <div class="slide-num">7 / 7</div>
+</section>
+</div>
+
+<script>
+  // Progress bar + active nav link on scroll
+  const sections = document.querySelectorAll('.slide');
+  const navLinks = document.querySelectorAll('.nav-pills a');
+  const bar = document.getElementById('progress-bar');
+
+  function updateProgress() {
+    const scrollTop = window.scrollY;
+    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+    bar.style.width = pct + '%';
+  }
+
+  function updateActiveLink() {
+    let current = '';
+    sections.forEach(section => {
+      const sectionTop = section.offsetTop - 120;
+      if (window.scrollY >= sectionTop) {
+        current = section.getAttribute('id');
+      }
+    });
+    navLinks.forEach(link => {
+      link.classList.toggle('active', link.getAttribute('href') === '#' + current);
+    });
+  }
+
+  window.addEventListener('scroll', () => {
+    updateProgress();
+    updateActiveLink();
+  }, { passive: true });
+
+  updateProgress();
+  updateActiveLink();
+</script>
+</body>
+</html>

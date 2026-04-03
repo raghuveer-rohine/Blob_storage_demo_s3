@@ -1,0 +1,43 @@
+services:
+
+  # Three independent storage nodes — each a completely separate process
+  # with its own disk, simulating 3 Availability Zones in AWS S3.
+  # All three run the SAME storage_node/node.py code.
+
+  node1:
+    build: ./storage_node
+    container_name: s3-node1
+    ports:
+      - "8001:8000"
+    environment:
+      NODE_ID:      node1
+      STORAGE_ROOT: /storage
+    volumes:
+      - node1_data:/storage
+
+  node2:
+    build: ./storage_node
+    container_name: s3-node2
+    ports:
+      - "8002:8000"
+    environment:
+      NODE_ID:      node2
+      STORAGE_ROOT: /storage
+    volumes:
+      - node2_data:/storage
+
+  node3:
+    build: ./storage_node
+    container_name: s3-node3
+    ports:
+      - "8003:8000"
+    environment:
+      NODE_ID:      node3
+      STORAGE_ROOT: /storage
+    volumes:
+      - node3_data:/storage
+
+volumes:
+  node1_data:
+  node2_data:
+  node3_data:
